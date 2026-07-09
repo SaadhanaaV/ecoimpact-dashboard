@@ -6,6 +6,8 @@
     <title>Donation Platform Dashboard</title>
     <!-- Tailwind CSS for modern styling -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for formal monthly metric reporting -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body class="bg-gray-900 text-gray-100 min-h-screen font-sans">
 
@@ -23,7 +25,7 @@
     <main class="max-w-6xl mx-auto p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
         
         <!-- Left Column: Submit Form -->
-        <div class="bg-gray-800 border border-gray-700 p-6 rounded-xl shadow-lg">
+        <div class="bg-gray-800 border border-gray-700 p-6 rounded-xl shadow-lg h-fit">
             <h2 class="text-lg font-bold mb-4 text-gray-200">Record a New Donation</h2>
             <form id="donationForm" class="space-y-4">
                 <div>
@@ -51,7 +53,7 @@
             <p id="formFeedback" class="text-center text-sm font-medium mt-3 hidden"></p>
         </div>
 
-        <!-- Right Column (Spans 2 columns): Project Tracking & Ledger History -->
+        <!-- Right Column (Spans 2 columns): Project Tracking, Charts, & Ledger History -->
         <div class="md:col-span-2 space-y-6">
             
             <!-- Target Project Tracking Card -->
@@ -60,6 +62,15 @@
                 <div id="projectContainer" class="space-y-4">
                     <!-- Loaded dynamically via JavaScript -->
                     <p class="text-sm text-gray-400 italic animate-pulse">Loading active projects from Azure SQL...</p>
+                </div>
+            </div>
+
+            <!-- Formal Monthly Reporting Metrics & Chart -->
+            <div class="bg-gray-800 border border-gray-700 p-6 rounded-xl shadow-lg">
+                <h2 class="text-lg font-bold mb-2 text-gray-200">Formal Monthly Growth Report</h2>
+                <p class="text-xs text-gray-400 mb-4">Aggregated capital funding distributions by fiscal month periods.</p>
+                <div class="w-full bg-gray-900 border border-gray-700 rounded-lg p-4 max-h-64 flex justify-center">
+                    <canvas id="monthlyReportChart"></canvas>
                 </div>
             </div>
 
@@ -88,6 +99,7 @@
     <!-- App Logic Script -->
     <script>
         const AZURE_BASE_URL = "https://donation-backend-freeapp-h5d3f2d7duafchcj.eastasia-01.azurewebsites.net/api";
+        let reportChartInstance = null;
 
         // 1. Fetch campaigns and populate both tracking pool & drop down selector
         async function fetchProjects() {
@@ -124,6 +136,60 @@
             }
         }
 
+        // Helper to convert data into monthly aggregated values and draw charts
+        function generateMonthlyMetrics(history) {
+            const monthlyData = {};
+
+            history.forEach(item => {
+                // Parse date string format "YYYY-MM-DD"
+                const dateObj = new Date(item.date);
+                if (isNaN(dateObj)) return;
+                
+                const monthName = dateObj.toLocaleString('default', { month: 'short' });
+                const yearName = dateObj.getFullYear();
+                const periodKey = `${monthName} ${yearName}`;
+
+                monthlyData[periodKey] = (monthlyData[periodKey] || 0) + item.amount;
+            });
+
+            // Extract labels and dataset sorted chronologically
+            const labels = Object.keys(monthlyData).reverse();
+            const dataValues = Object.values(monthlyData).reverse();
+
+            const ctx = document.getElementById('monthlyReportChart').getContext('2d');
+            
+            // If the chart instance exists already, clear it safely out of memory to redraw fresh
+            if(reportChartInstance) {
+                reportChartInstance.destroy();
+            }
+
+            reportChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Funds Accumulated ($)',
+                        data: dataValues,
+                        backgroundColor: '#3b82f6',
+                        borderColor: '#2563eb',
+                        borderWidth: 1,
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { labels: { color: '#9ca3af', font: { weight: 'bold' } } }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: '#9ca3af' } },
+                        y: { grid: { color: '#374151' }, ticks: { color: '#9ca3af' }, beginAtZero: true }
+                    }
+                }
+            });
+        }
+
         // 2. Fetch all donation history items and append into the table matrix
         async function fetchDonationHistory() {
             try {
@@ -150,6 +216,10 @@
                         </tr>
                     `;
                 });
+
+                // Generate metrics analytics reports
+                generateMonthlyMetrics(history);
+
             } catch (err) {
                 console.error("Failed to load ledger history:", err);
             }
@@ -183,7 +253,7 @@
                     feedback.innerText = "🎉 Donation recorded successfully!";
                     document.getElementById("donationForm").reset();
                     
-                    // Automatically refresh layouts
+                    // Automatically refresh layouts and chart instances
                     await fetchProjects();
                     await fetchDonationHistory();
                 } else {
